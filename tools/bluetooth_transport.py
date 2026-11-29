@@ -56,6 +56,7 @@ def main():
             emit({'type': 'error', 'code': 'BLUETOOTH_OFF'}); return
     loop = GLib.MainLoop()
     manager = dbus.Interface(bus.get_object('org.bluez', '/org/bluez'), 'org.bluez.ProfileManager1')
+    device = dbus.Interface(bus.get_object('org.bluez', target), 'org.bluez.Device1')
     profile_path = '/org/vivo_connect/preconnect/p' + str(os.getpid())
     connection = None
     stdin_buffer = bytearray()
@@ -128,6 +129,13 @@ def main():
 
     profile = Profile(bus, profile_path)
     try:
+        if options.get('resetLink') is True and properties.get('Connected'):
+            try:
+                device.Disconnect(timeout=8)
+            except dbus.exceptions.DBusException as error:
+                if error.get_dbus_name() != 'org.bluez.Error.NotConnected':
+                    connect_failed(error)
+                    return
         manager.RegisterProfile(profile_path, UUID, dbus.Dictionary({
             'Name': 'vivo-connect preconnection', 'Role': 'client',
             'RequireAuthentication': False, 'RequireAuthorization': False, 'AutoConnect': False
@@ -138,7 +146,7 @@ def main():
                                  lambda: (fail('BLUETOOTH_TIMEOUT'), False)[1])
         for sig in (signal.SIGTERM, signal.SIGINT):
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, lambda: (loop.quit(), False)[1])
-        dbus.Interface(bus.get_object('org.bluez', target), 'org.bluez.Device1').ConnectProfile(
+        device.ConnectProfile(
             UUID, reply_handler=lambda: None,
             error_handler=connect_failed, timeout=20)
         loop.run()

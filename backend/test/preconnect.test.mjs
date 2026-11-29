@@ -72,6 +72,39 @@ test('business failure closes the finite Bluetooth helper, and each retry gets a
   assert.notEqual(next.token, previous);
 });
 
+test('a rejected fresh Wi-Fi Direct token resets the target Bluetooth link once on retry', async () => {
+  const { manager } = setup();
+  const device = { ...session, preconnect: peer };
+  const open = manager.open;
+  const resets = [];
+  manager.open = options => {
+    resets.push(options.resetLink);
+    return open(options);
+  };
+  const rejected = () => { throw Object.assign(new Error('forbidden'), { code: 'UPSTREAM_HTTP', details: { status: 403 } }); };
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(manager.connect(device, network, undefined, rejected), { code: 'PRECONNECT_LINK_REJECTED' });
+  }
+  await manager.connect(device, network);
+  assert.deepEqual(resets, [false, true, false]);
+});
+
+test('BlueZ reports an existing link before protocol exchange, and only a known phone can be reset', async () => {
+  for (const known of [false, true]) {
+    const { manager } = setup();
+    const device = { ...session, preconnect: known ? peer : undefined };
+    const resets = [];
+    manager.open = async options => {
+      resets.push(options.resetLink);
+      throw Object.assign(new Error('existing link'), { code: 'BLUETOOTH_AlreadyConnected' });
+    };
+    for (let i = 0; i < 3; i++) {
+      await assert.rejects(manager.connect(device, network), { code: 'BLUETOOTH_AlreadyConnected' });
+    }
+    assert.deepEqual(resets, [false, known, false]);
+  }
+});
+
 test('reboot cache permits offline discovery only for the same logged-in account and cancellation is preserved', async () => {
   const manager = new OfficialPreconnect(state, { account }, { request: async () => { throw new Error('offline'); } });
   assert.deepEqual(await manager.peer({ preconnect: peer }), peer);

@@ -8,6 +8,8 @@ import { sameDirectSubnet } from './p2p.mjs';
 
 const DIRECTORY = 'https://connection-center.vivo.com.cn/device/list';
 const mac = /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
+const staleBluetoothReasons = new Set(['br-connection-busy', 'br-connection-key-missing']);
+const deviceInfoLinkErrors = new Set(['PRECONNECT_RESPONSE_TIMEOUT', 'BLUETOOTH_DISCONNECTED', 'BLUETOOTH_CLOSED', 'BLUETOOTH_IO_FAILED']);
 export function validPreconnectPeer(peer) {
   return peer && ['deviceId', 'randomId', 'accountOpenId'].every(key => typeof peer[key] === 'string'
     && peer[key].length > 0 && peer[key].length <= 512 && !peer[key].includes('\0'))
@@ -51,8 +53,24 @@ export class OfficialPreconnect {
     // Enable the adapter once on an app-start reconnect attempt. Subsequent
     // retries respect a user switching the radio off during this app lifetime.
     const powerOn = !this.radioInitialized; this.radioInitialized = true;
-    const channel = await this.open({ address: peer.bluetooth, timeout: 60000, signal, powerOn });
+    const resetLink = !session.bluetoothResetAttempted && session.bluetoothResetAddress === peer.bluetooth;
+    if (resetLink) {
+      session.bluetoothResetAttempted = true;
+      delete session.bluetoothResetAddress;
+    }
+    const knownPeer = session.preconnect?.deviceId === peer.deviceId && session.preconnect?.accountOpenId === peer.accountOpenId;
+    let channel;
+    try {
+      channel = await this.open({ address: peer.bluetooth, timeout: 60000, signal, powerOn, resetLink });
+    } catch (error) {
+      if (!signal?.aborted && knownPeer && !session.bluetoothResetAttempted &&
+          (error.code === 'BLUETOOTH_AlreadyConnected' || staleBluetoothReasons.has(error.details?.reason))) {
+        session.bluetoothResetAddress = peer.bluetooth;
+      }
+      throw error;
+    }
     let releasePairing;
+    let verifiedAccount = false;
     try {
       const info = deviceInfoRequest({ deviceId: this.state.deviceId, deviceName: this.state.name,
         openId: account.openId, accountName: account.phone || '', isConnectNow: true });
@@ -61,6 +79,7 @@ export class OfficialPreconnect {
       if (response.code !== '0000' || response.data?.openId !== account.openId) {
         throw new ApiError(409, 'PRECONNECT_ACCOUNT_MISMATCH', '手机与客户端的 vivo 账号不一致或预连接被拒绝');
       }
+      verifiedAccount = true;
       releasePairing = await authorize(peer);
       const token = tokenFor(network.ip), connectionId = crypto.randomUUID();
       const request = connectPrimaryRequest({ deviceId: this.state.deviceId, deviceName: this.state.name,
@@ -83,8 +102,20 @@ export class OfficialPreconnect {
       if (!net.isIPv4(result.localAddress) || !sameDirectSubnet(result.localAddress, network.ip)) {
         throw new ApiError(502, 'PRECONNECT_ADDRESS_INVALID', '手机返回的地址不属于当前直连组');
       }
-      return await complete({ mode: 'existing', transport: 'wifi-direct', ip: result.localAddress,
-        pcIp: network.ip, token, connectionId, isAutoConnect: true, preconnect: peer });
+      try {
+        return await complete({ mode: 'existing', transport: 'wifi-direct', ip: result.localAddress,
+          pcIp: network.ip, token, connectionId, isAutoConnect: true, preconnect: peer });
+      } catch (error) {
+        const refused = error.code === 'PHONE_REJECTED' || (error.code === 'UPSTREAM_HTTP' && [401, 403].includes(error.details?.status));
+        if (signal?.aborted || !refused) throw error;
+        if (!session.bluetoothResetAttempted) session.bluetoothResetAddress = peer.bluetooth;
+        throw new ApiError(503, 'PRECONNECT_LINK_REJECTED', '手机暂未接受新建直连，稍后自动重试');
+      }
+    } catch (error) {
+      if (!signal?.aborted && knownPeer && !verifiedAccount && !session.bluetoothResetAttempted && deviceInfoLinkErrors.has(error.code)) {
+        session.bluetoothResetAddress = peer.bluetooth;
+      }
+      throw error;
     } finally { try { await releasePairing?.(); } finally { await channel.close(); } }
   }
 }

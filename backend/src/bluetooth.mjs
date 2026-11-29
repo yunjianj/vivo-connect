@@ -7,7 +7,7 @@ import { encodePreconnectFrame, PreconnectDecoder } from './preconnect-protocol.
 // One finite connection owned by the requesting backend job. The helper exits
 // on stdin EOF, cancellation, close or timeout; it is never detached/autostarted.
 export class BluetoothChannel extends EventEmitter {
-  constructor({ signal, timeout = 45000, address, powerOn = false, spawnHelper = spawn } = {}) {
+  constructor({ signal, timeout = 45000, address, powerOn = false, resetLink = false, spawnHelper = spawn } = {}) {
     super(); this.frames = []; this.decoder = new PreconnectDecoder();
     this.ready = Promise.withResolvers(); this.closed = false;
     this.child = spawnHelper(process.env.VIVO_PYTHON || 'python3', [path.join(ROOT, 'tools/bluetooth_transport.py')],
@@ -44,7 +44,7 @@ export class BluetoothChannel extends EventEmitter {
     });
     this.abort = () => this.fail(signal.reason || new Error('Cancelled'));
     this.signal = signal; signal?.addEventListener('abort', this.abort, { once: true });
-    this.child.stdin.write(JSON.stringify({ address, powerOn, timeout: Math.ceil(timeout / 1000) }) + '\n');
+    this.child.stdin.write(JSON.stringify({ address, powerOn, resetLink, timeout: Math.ceil(timeout / 1000) }) + '\n');
     this.timer = setTimeout(() => this.fail(new ApiError(504, 'BLUETOOTH_TIMEOUT', '等待官方蓝牙预连接超时')), timeout);
     if (signal?.aborted) this.abort();
   }
