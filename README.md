@@ -4,7 +4,7 @@
 
 **这是独立开发的非官方 Linux 客户端，与 vivo 无隶属关系。** vivo 名称用于标识兼容设备和服务。
 
-第三方组件及其许可证见 [第三方许可声明](THIRD-PARTY-NOTICES.md)。
+本项目的原创源码和构建脚本采用 GNU 通用公共许可证第 3 版（仅此版本，`GPL-3.0-only`）。[项目许可证](LICENSE) · [第三方许可声明](THIRD-PARTY-NOTICES.md)
 
 ## 功能
 

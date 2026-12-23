@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc='Native Linux client for connecting and transferring files with vivo devices'
 arch=('x86_64')
 url='https://github.com/yunjianj/vivo-connect'
-license=('LicenseRef-Project-Unspecified' 'BSD-3-Clause' 'MIT')
+license=('GPL-3.0-only' 'BSD-3-Clause' 'MIT')
 depends=('nodejs>=22' 'qt6-base' 'qt6-wayland' 'fuse3' 'qrencode' 'python' 'python-dbus' 'python-gobject' 'bluez' 'polkit' 'dnsmasq' 'iproute2' 'libnl' 'openssl' 'ffmpeg' 'tar' 'mailcap')
 makedepends=('base-devel' 'cmake' 'pkgconf' 'desktop-file-utils' 'npm' 'licenses')
 optdepends=('chromium: automated vivo account login' 'chromedriver: WebDriver account login' 'android-tools: USB connections' 'pipewire-audio: virtual phone microphone' 'v4l2loopback-dkms: virtual phone webcam' 'networkmanager: Wi-Fi Direct network monitoring')
@@ -77,5 +77,6 @@ package() {
   install -Dm644 build/private-p2p/bin/README "$notices/README"
   install -Dm644 node_modules/ws/LICENSE "$notices/ws-LICENSE"
   install -Dm644 "$repo/THIRD-PARTY-NOTICES.md" "$notices/THIRD-PARTY-NOTICES.md"
-  install -m644 /usr/share/licenses/spdx/{Apache-2.0,GPL-3.0-only,LGPL-3.0-only,LGPL-2.1-only}.txt "$notices/"
+  install -Dm644 "$repo/LICENSE" "$notices/GPL-3.0-only.txt"
+  install -m644 /usr/share/licenses/spdx/{Apache-2.0,LGPL-3.0-only,LGPL-2.1-only}.txt "$notices/"
 }
