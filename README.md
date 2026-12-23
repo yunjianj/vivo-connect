@@ -19,14 +19,15 @@
 
 ## Arch Linux 安装
 
-在项目根目录构建并安装：
+Arch 提供本地和 GitHub 两份构建配方。准备好本地依赖后，从项目根目录运行以下命令。
 
 ```sh
-./packaging/arch/build.sh
-sudo pacman -U build/packages/vivo-connect-0.3.4-1-x86_64.pkg.tar.zst
+cd packaging/arch
+makepkg
+sudo pacman -U ./vivo-connect-0.3.4-1-x86_64.pkg.tar.zst
 ```
 
-从应用菜单或运行 `vivo-connect` 启动。依赖、桌面图标定制、Wi-Fi Direct 服务及卸载说明见 [Arch Linux 软件包](packaging/arch/README.md)。
+GitHub 版可以在独立目录运行，会下载固定标签的源码并自动构建。构建准备、两份配方的用法和安装说明见 [Arch Linux 软件包](packaging/arch/README.md)。
 
 ## 从源码运行
 

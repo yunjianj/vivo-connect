@@ -1,4 +1,4 @@
-# Local build from the project checkout.
+# Offline source build from the local checkout and dependency caches.
 pkgname=vivo-connect
 pkgver=0.3.4
 pkgrel=1
@@ -16,16 +16,18 @@ source=()
 sha256sums=()
 
 prepare() {
-  _repo="$(cd "$startdir/../.." && pwd)"
-  _desktop_id="${VIVO_DESKTOP_ID:-io.github.vivo_connect.VivoConnect}"
+  local repo="$(cd "$startdir/../.." && pwd)"
+  local _desktop_id="${VIVO_DESKTOP_ID:-io.github.vivo_connect.VivoConnect}"
   [[ "$_desktop_id" =~ ^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+$ ]] || { error 'Invalid VIVO_DESKTOP_ID'; return 1; }
+  local archive="$repo/build/private-p2p/wpa_supplicant-2.12.tar.gz"
+  [[ -f "$archive" ]] || { error "Local source archive missing: $archive"; return 1; }
   rm -rf "$srcdir/vivo-connect"
   mkdir -p "$srcdir/vivo-connect"
   cd "$srcdir/vivo-connect"
-  cp -a "$_repo/backend" "$_repo/native-qt" "$_repo/icons" "$_repo/tools" "$_repo/patches" .
-  cp "$_repo/package.json" "$_repo/package-lock.json" .
-  install -Dm644 "$_repo/packaging/systemd/vivo-connect-p2p.service" packaging/systemd/vivo-connect-p2p.service
-  npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
+  cp -a "$repo/backend" "$repo/native-qt" "$repo/icons" "$repo/tools" "$repo/patches" .
+  cp "$repo/package.json" "$repo/package-lock.json" .
+  install -Dm644 "$repo/packaging/systemd/vivo-connect-p2p.service" packaging/systemd/vivo-connect-p2p.service
+  npm ci --offline --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
   if [[ -n "${VIVO_ICON:-}" ]]; then
     install -m644 "$VIVO_ICON" icon.png
     python -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "VIVO_ICON must be PNG"' icon.png
@@ -33,19 +35,15 @@ prepare() {
     install -m644 icons/icon-256.png icon.png
   fi
   install -m644 icon.png icons/icon-256.png
-  sed "s/@DESKTOP_ID@/$_desktop_id/g" "$_repo/packaging/arch/io.github.vivo_connect.VivoConnect.desktop.in" > app.desktop
+  sed "s/@DESKTOP_ID@/$_desktop_id/g" "$repo/packaging/arch/io.github.vivo_connect.VivoConnect.desktop.in" > app.desktop
   desktop-file-validate app.desktop
 }
 
 build() {
   cd "$srcdir/vivo-connect"
-  _archive="$_repo/build/private-p2p/wpa_supplicant-2.12.tar.gz"
-  if [[ -f "$_archive" ]]; then
-    python tools/build_p2p_supplicant.py --archive "$_archive" --jobs "${VIVO_BUILD_JOBS:-2}"
-  else
-    python tools/build_p2p_supplicant.py --jobs "${VIVO_BUILD_JOBS:-2}"
-  fi
-  cmake -S native-qt -B qt-build -DCMAKE_BUILD_TYPE=MinSizeRel -DVIVO_PROJECT_ROOT=/usr/lib/vivo-connect -DVIVO_DESKTOP_ID="$_desktop_id"
+  local repo="$(cd "$startdir/../.." && pwd)"
+  python tools/build_p2p_supplicant.py --archive "$repo/build/private-p2p/wpa_supplicant-2.12.tar.gz" --jobs "${VIVO_BUILD_JOBS:-2}"
+  cmake -S native-qt -B qt-build -DCMAKE_BUILD_TYPE=MinSizeRel -DVIVO_PROJECT_ROOT=/usr/lib/vivo-connect -DVIVO_DESKTOP_ID="${VIVO_DESKTOP_ID:-io.github.vivo_connect.VivoConnect}"
   cmake --build qt-build -j "${VIVO_BUILD_JOBS:-2}"
 }
 

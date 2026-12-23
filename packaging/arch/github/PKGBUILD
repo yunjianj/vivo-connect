@@ -1,0 +1,73 @@
+# Standalone build from a tagged GitHub release and upstream sources.
+pkgname=vivo-connect
+pkgver=0.3.4
+pkgrel=1
+pkgdesc='Native Linux client for connecting and transferring files with vivo devices'
+arch=('x86_64')
+url='https://github.com/yunjianj/vivo-connect'
+license=('GPL-3.0-only' 'BSD-3-Clause' 'MIT')
+depends=('nodejs>=22' 'qt6-base' 'qt6-wayland' 'fuse3' 'qrencode' 'python' 'python-dbus' 'python-gobject' 'bluez' 'polkit' 'dnsmasq' 'iproute2' 'libnl' 'openssl' 'ffmpeg' 'tar' 'mailcap')
+makedepends=('base-devel' 'cmake' 'pkgconf' 'desktop-file-utils' 'npm' 'licenses')
+optdepends=('chromium: automated vivo account login' 'chromedriver: WebDriver account login' 'android-tools: USB connections' 'pipewire-audio: virtual phone microphone' 'v4l2loopback-dkms: virtual phone webcam' 'networkmanager: Wi-Fi Direct network monitoring')
+# Both stripping and debugedit can change the verified private supplicant.
+options=('!strip' '!debug')
+_supplicant_version=2.12
+source=("$pkgname-$pkgver.tar.gz::https://codeload.github.com/yunjianj/vivo-connect/tar.gz/refs/tags/v$pkgver"
+        "https://w1.fi/releases/wpa_supplicant-$_supplicant_version.tar.gz")
+noextract=("wpa_supplicant-$_supplicant_version.tar.gz")
+sha256sums=('93e1670c1712e10e325792a7504df2a57052304ba1b0e83aa7e9a93576ac7663'
+            '08e23937e16d0155e55cab2b51f51fbe10d80a1aa91c4e15442645059b737ef6')
+
+prepare() {
+  cd "$srcdir/$pkgname-$pkgver"
+  local desktop_id="${VIVO_DESKTOP_ID:-io.github.vivo_connect.VivoConnect}"
+  [[ "$desktop_id" =~ ^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+$ ]] || { error 'Invalid VIVO_DESKTOP_ID'; return 1; }
+  npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
+  if [[ -n "${VIVO_ICON:-}" ]]; then
+    python -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "VIVO_ICON must be PNG"' "$VIVO_ICON"
+    install -m644 "$VIVO_ICON" icons/icon-256.png
+  fi
+  sed "s/@DESKTOP_ID@/$desktop_id/g" packaging/arch/io.github.vivo_connect.VivoConnect.desktop.in > app.desktop
+  desktop-file-validate app.desktop
+}
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+  python tools/build_p2p_supplicant.py --archive "$srcdir/wpa_supplicant-$_supplicant_version.tar.gz" --jobs "${VIVO_BUILD_JOBS:-2}"
+  cmake -S native-qt -B qt-build -DCMAKE_BUILD_TYPE=MinSizeRel -DVIVO_PROJECT_ROOT=/usr/lib/vivo-connect -DVIVO_DESKTOP_ID="${VIVO_DESKTOP_ID:-io.github.vivo_connect.VivoConnect}"
+  cmake --build qt-build -j "${VIVO_BUILD_JOBS:-2}"
+}
+
+check() {
+  cd "$srcdir/$pkgname-$pkgver"
+  QT_QPA_PLATFORM=offscreen qt-build/vivo-connect-qt --self-test
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+  local desktop_id="${VIVO_DESKTOP_ID:-io.github.vivo_connect.VivoConnect}"
+  local root="$pkgdir/usr/lib/vivo-connect"
+  # makepkg reads the install hook relative to the directory of the PKGBUILD.
+  local install_hook="$(realpath --relative-to="$startdir" packaging/arch/vivo-connect.install)"
+  printf -v install '%s' "$install_hook"
+  install -d "$root" "$root/bin" "$root/build/private-p2p/bin" "$root/tools"
+  cp -a backend node_modules patches "$root/"
+  install -m644 tools/{bluetooth_transport.py,build_p2p_supplicant.py,import-account.mjs,install_p2p_service.py,p2p_helper.py,p2p_persistent.py,p2p_private.py,p2p_service.py,p2p_supplicant.config,wifi_capabilities.py} "$root/tools/"
+  install -Dm644 packaging/systemd/vivo-connect-p2p.service "$root/packaging/systemd/vivo-connect-p2p.service"
+  install -m755 qt-build/vivo-connect-qt qt-build/vivo-drag-fuse "$root/bin/"
+  install -m755 build/private-p2p/bin/wpa_supplicant build/private-p2p/bin/wpa_cli "$root/build/private-p2p/bin/"
+  install -m644 build/private-p2p/bin/{build.json,COPYING,README} "$root/build/private-p2p/bin/"
+  install -Dm755 packaging/arch/vivo-connect "$pkgdir/usr/bin/vivo-connect"
+  install -Dm644 app.desktop "$pkgdir/usr/share/applications/$desktop_id.desktop"
+  install -Dm644 icons/icon-256.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/$desktop_id.app.png"
+  # Plasma's process list resolves icons by the executable's process name.
+  install -Dm644 icons/icon-256.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/vivo-connect-qt.png"
+  install -Dm644 icons/icon-256.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/vivo-backend.png"
+  install -Dm644 build/private-p2p/bin/COPYING "$pkgdir/usr/share/licenses/$pkgname/wpa_supplicant-COPYING"
+  local notices="$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm644 build/private-p2p/bin/README "$notices/README"
+  install -Dm644 node_modules/ws/LICENSE "$notices/ws-LICENSE"
+  install -Dm644 THIRD-PARTY-NOTICES.md "$notices/THIRD-PARTY-NOTICES.md"
+  install -Dm644 LICENSE "$notices/GPL-3.0-only.txt"
+  install -m644 /usr/share/licenses/spdx/{Apache-2.0,LGPL-3.0-only,LGPL-2.1-only}.txt "$notices/"
+}

@@ -1,20 +1,44 @@
 # Arch Linux 软件包
 
-从项目根目录以普通用户构建：
+## 本地版
+
+`packaging/arch/PKGBUILD` 构建当前工作区源码，包括尚未提交的修改。先准备 Arch 构建依赖、当前锁文件对应的 npm 缓存，以及 `build/private-p2p/wpa_supplicant-2.12.tar.gz`。如果本机缺少缓存，可以在项目根目录联网准备一次。
 
 ```sh
-./packaging/arch/build.sh
-sudo pacman -U build/packages/vivo-connect-0.3.4-1-x86_64.pkg.tar.zst
+npm ci --ignore-scripts
+mkdir -p build/private-p2p
+curl -fL https://w1.fi/releases/wpa_supplicant-2.12.tar.gz \
+  -o build/private-p2p/wpa_supplicant-2.12.tar.gz
 ```
 
-构建时从 npm 安装锁文件指定的上游 `ws`。上传用的 MIME 数据由系统 `mailcap` 软件包提供。USB 连接需要系统 `adb`，手机需通过 vivo 官方渠道安装互传。默认使用项目 `icons/` 中的图标，以及 `build/private-p2p/wpa_supplicant-2.12.tar.gz`；如无线组件源码包不存在，构建脚本会从上游下载固定版本并验证 SHA-256。私有无线组件在构建期间重新编译，不覆盖系统服务。
+缓存就绪后，从项目根目录运行以下命令。构建使用本地 npm 缓存，并校验本地无线组件源码归档。
 
-可在构建时配置桌面标识和图标：
+```sh
+cd packaging/arch
+makepkg
+sudo pacman -U ./vivo-connect-0.3.4-1-x86_64.pkg.tar.zst
+```
+
+## GitHub 版
+
+`packaging/arch/github/PKGBUILD` 可单独复制到空目录运行。它通过 GitHub 下载 `v0.3.4` 源码归档，校验归档后从上游获取无线组件和锁定版本的 `ws`，然后编译和测试。
+
+```sh
+cd packaging/arch/github
+makepkg --syncdeps
+sudo pacman -U ./vivo-connect-0.3.4-1-x86_64.pkg.tar.zst
+```
+
+## 构建选项
+
+两份配方都生成 `vivo-connect` 软件包，请在各自目录构建。上传 MIME 数据由系统 `mailcap` 提供。USB 连接需要系统 `adb`，手机需通过 vivo 官方渠道安装互传。
+
+在所选配方的目录可以指定桌面标识和图标。
 
 ```sh
 VIVO_DESKTOP_ID=io.example.VivoConnect \
 VIVO_ICON=/absolute/path/to/icon.png \
-./packaging/arch/build.sh
+makepkg
 ```
 
 `VIVO_DESKTOP_ID` 是反向域名形式的桌面文件 ID，同时用于 Wayland 应用标识；默认 `io.github.vivo_connect.VivoConnect`。图标名称为桌面标识加 `.app`，并提供前端和后端进程名对应的图标供系统监视器使用。`VIVO_ICON` 可指定 PNG 图标，默认使用项目图标。`VIVO_BUILD_JOBS` 控制并行构建数。
