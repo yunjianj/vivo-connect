@@ -260,7 +260,11 @@ export class Transfers {
       const disk = await fs.statfs(temp); const available = disk.bavail * disk.bsize;
       if (available < job.totalSize * 2 + 104857600) throw new ApiError(409, 'LOCAL_STORAGE_FULL', '本地空间不足以暂存并解包文件');
       job.phase = 'downloading';
-      const response = await this.phones.stream(s, `/pc_file_manager/download?id=${job.id}`, { signal, timeout: 3600000 });
+      // On some vivo firmware a reused connection can return the previous
+      // download's archive even when this request has a different task ID.
+      const response = await this.phones.stream(s, `/pc_file_manager/download?id=${job.id}`, {
+        signal, timeout: 3600000, agent: false
+      });
       const counter = new Transform({ transform(chunk, enc, done) {
         job.bytes += chunk.length;
         if (job.bytes > LIMIT) done(new ApiError(413, 'TRANSFER_TOO_LARGE', '下载流超过 50 GiB')); else done(null, chunk);
@@ -268,7 +272,11 @@ export class Transfers {
       await pipeline(response, counter, createWriteStream(archivePath, { flags: 'wx', mode: 0o600 }), { signal });
       abortError(signal); job.phase = 'verifying';
       const manifest = await inspectTar(archivePath, LIMIT, signal);
-      if (job.totalSize !== manifest.totalSize) throw new ApiError(502, 'DOWNLOAD_SIZE_MISMATCH', '实际归档大小与手机预检不一致');
+      if (job.totalSize !== manifest.totalSize) {
+        throw new ApiError(502, 'DOWNLOAD_SIZE_MISMATCH', '实际归档大小与手机预检不一致', {
+          expectedBytes: job.totalSize, archiveFileBytes: manifest.totalSize
+        });
+      }
       await fs.mkdir(output, { mode: 0o700 });
       const extraction = runTar([
         '--extract', '--file', archivePath, '--directory', output, '--no-same-owner', '--no-same-permissions',

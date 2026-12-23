@@ -14,7 +14,7 @@ export async function collect(stream, max = 4 * 1024 * 1024) {
 }
 // No redirects: never forward a phone token to an unverified alternate host.
 export function request(url, { method = 'GET', headers = {}, json, body, signal,
-  timeout = 15000, rejectUnauthorized = true, localAddress } = {}) {
+  timeout = 15000, rejectUnauthorized = true, localAddress, agent } = {}) {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     if (!['http:', 'https:'].includes(target.protocol)) return reject(new Error('Unsupported protocol'));
@@ -23,7 +23,7 @@ export function request(url, { method = 'GET', headers = {}, json, body, signal,
       headers = { ...headers, 'content-type': 'application/json', 'content-length': body.length };
     }
     const req = (target.protocol === 'https:' ? https : http).request(target,
-      { method, headers, signal, rejectUnauthorized, localAddress }, res => {
+      { method, headers, signal, rejectUnauthorized, localAddress, agent }, res => {
         if (res.statusCode < 200 || res.statusCode >= 300) {
           res.resume(); reject(new ApiError(502, 'UPSTREAM_HTTP', `对端 HTTP ${res.statusCode}`, { status: res.statusCode }));
         } else resolve(res);

@@ -31,12 +31,20 @@ async function api(app, method, route, body, authorized = true) {
     body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: response.status, data: await response.json() };
 }
-async function mockPhone(t, dir) {
+async function mockPhone(t, dir, { reuseArchivePerSocket = false } = {}) {
   const WebSocket = official('ws');
   const source = path.join(dir, 'phone-source'); await fs.mkdir(source);
   const file = path.join(source, '手机.txt'); await fs.writeFile(file, '手机到电脑📱\n'.repeat(5000));
   const size = (await fs.stat(file)).size;
   const downloadArchive = execFileSync('/usr/bin/tar', ['-cf', '-', '-C', source, '手机.txt']);
+  const listings = [{ savePath: '/sdcard/手机.txt', fileSize: size }];
+  const archives = new Map([['/sdcard/手机.txt', downloadArchive]]);
+  const socketArchives = new WeakMap();
+  if (reuseArchivePerSocket) {
+    await fs.writeFile(path.join(source, 'another.txt'), Buffer.alloc(size, 65));
+    listings.push({ savePath: '/sdcard/another.txt', fileSize: size });
+    archives.set('/sdcard/another.txt', execFileSync('/usr/bin/tar', ['-cf', '-', '-C', source, 'another.txt']));
+  }
   const key = path.join(dir, 'key.pem'), cert = path.join(dir, 'cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
     '-days', '1', '-subj', '/CN=127.0.0.1'], { stdio: 'ignore' });
@@ -48,7 +56,7 @@ async function mockPhone(t, dir) {
       const json = value => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(value)); };
       if (url.pathname === '/version') { records.versionBody = JSON.parse((await collect(req)).toString()); return json({ code: records.rejectVersion ? '0004' : '0000', data: { enpVer: 1 } }); }
       if (url.pathname === '/base-info') { records.baseBody = JSON.parse((await collect(req)).toString()); return json({ code: '0000', data: records.baseInfo || { mobileDeviceName: 'mock vivo', mobileDeviceId: 'mock-phone' } }); }
-      if (url.pathname === '/pc_file_manager/channel') return json({ code: '0000', data: [{ savePath: '/sdcard/手机.txt', fileSize: size }] });
+      if (url.pathname === '/pc_file_manager/channel') return json({ code: '0000', data: listings });
       if (url.pathname === '/pc_file_manager/drop_files_info') {
         records.preflight = JSON.parse((await collect(req)).toString());
         if(records.preflightMode==='http-rejected'){res.writeHead(403);return res.end();}
@@ -72,7 +80,16 @@ async function mockPhone(t, dir) {
         return json({ totalCount: 1, totalSize: records.badDownloadSize ? size+1 : size });
       }
       if (url.pathname === '/pc_file_manager/download' && records.slowDownload) { res.writeHead(200); res.write(Buffer.alloc(1024)); return; }
-      if (url.pathname === '/pc_file_manager/download') { res.setHeader('content-type', 'application/x-tar'); res.end(downloadArchive); return; }
+      if (url.pathname === '/pc_file_manager/download') {
+        let archive = archives.get(records.downloadPreflight.downloadList[0]);
+        if (reuseArchivePerSocket) {
+          if (!socketArchives.has(req.socket)) socketArchives.set(req.socket, archive);
+          archive = socketArchives.get(req.socket);
+        }
+        res.setHeader('content-type', 'application/x-tar');
+        res.end(archive);
+        return;
+      }
       res.writeHead(404); res.end();
     } catch (e) { res.writeHead(500); res.end(e.message); }
   });
@@ -210,6 +227,25 @@ test('HTTPS/WSS connection, upload, download, hashes and failure states', async 
   phone.records.rejectVersion = true;
   const failed = await api(app, 'POST', '/api/sessions', { mode: 'existing', ip: '127.0.0.1', port: phone.port, token });
   assert.equal((await waitJob(app, failed.data.id)).status, 'failed'); assert.equal(app.phones.list().length, 0);
+});
+
+test('consecutive same-size downloads do not receive a previous archive from a reused phone socket', async t => {
+  const dir = await temp(t);
+  const phone = await mockPhone(t, dir, { reuseArchivePerSocket: true });
+  const app = await createBackend({ stateDir: path.join(dir, 'state') });
+  t.after(() => app.close());
+  await listen(app.server);
+  const start = await api(app, 'POST', '/api/sessions', { mode: 'existing', ip: '127.0.0.1', port: phone.port, token: 'test-token' });
+  const connected = await waitJob(app, start.data.id);
+  assert.equal(connected.status, 'succeeded');
+
+  for (const name of ['手机.txt', 'another.txt', '手机.txt', 'another.txt']) {
+    const started = await api(app, 'POST', `/api/sessions/${connected.result.id}/downloads`, { paths: ['/sdcard/' + name] });
+    const done = await waitJob(app, started.data.id);
+    assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+    assert.deepEqual(done.result.files.map(file => file.path), [name]);
+    assert.equal(done.result.files[0].sha256, await sha256(path.join(path.dirname(phone.file), name)));
+  }
 });
 
 test('download retains verified files and reports a failed completion notification', async t => {
