@@ -4,7 +4,7 @@
 
 ```sh
 ./packaging/arch/build.sh
-sudo pacman -U build/packages/vivo-connect-0.3.3-1-x86_64.pkg.tar.zst
+sudo pacman -U build/packages/vivo-connect-0.3.4-1-x86_64.pkg.tar.zst
 ```
 
 构建时从 npm 安装锁文件指定的上游 `ws`。上传用的 MIME 数据由系统 `mailcap` 软件包提供。USB 连接需要系统 `adb`，手机需通过 vivo 官方渠道安装互传。默认使用项目 `icons/` 中的图标，以及 `build/private-p2p/wpa_supplicant-2.12.tar.gz`；如无线组件源码包不存在，构建脚本会从上游下载固定版本并验证 SHA-256。私有无线组件在构建期间重新编译，不覆盖系统服务。
