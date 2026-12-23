@@ -312,7 +312,7 @@ static bool rootManagedPath(QString path) {
 }
 static bool trustedServiceSource(const QString &project) {
     if (QDir(project).canonicalPath()!=QStringLiteral("/usr/lib/vivo-connect")) return false;
-    const QStringList paths={"tools/install_p2p_service.py","tools/p2p_service.py","tools/p2p_helper.py","tools/p2p_private.py","tools/wifi_capabilities.py","tools/p2p_supplicant.config","tools/build_p2p_supplicant.py","patches/wpa_supplicant-2.12-private-go.patch","packaging/systemd/vivo-connect-p2p.service","build/private-p2p/bin/wpa_supplicant","build/private-p2p/bin/build.json","build/private-p2p/bin/COPYING"};
+    const QStringList paths={"tools/install_p2p_service.py","tools/p2p_service.py","tools/p2p_helper.py","tools/p2p_private.py","tools/wifi_capabilities.py","tools/p2p_supplicant.config","tools/build_p2p_supplicant.py","patches/wpa_supplicant-2.12-private-go.patch","packaging/systemd/vivo-connect-p2p.service","build/private-p2p/bin/wpa_supplicant","build/private-p2p/bin/build.json","build/private-p2p/bin/COPYING","build/private-p2p/bin/README"};
     for (const auto &path:paths) if (!rootManagedPath(project+"/"+path)) return false;
     return true;
 }
@@ -967,7 +967,7 @@ public:
     bool hasTray() const { return tray && (simulatedTray || QSystemTrayIcon::isSystemTrayAvailable()); }
     void quitApplication() { if (serviceOperation && serviceOperation->state()!=QProcess::NotRunning) { report("Wi-Fi Direct 服务设置仍在进行，请稍候"); return; } quitting=true; if (pairDialog) pairDialog->reject(); if (tray) tray->hide(); close(); QCoreApplication::quit(); }
     Window(QString project, QString state, int port, bool testTray=false) : api(state, port), clipboardApi(state,port), notificationApi(state,port), project(std::move(project)), state(std::move(state)), simulatedTray(testTray), port(port) {
-        setWindowTitle("vivo Connect · 手机文件"); resize(1080,760); setMinimumSize(820,620);
+        setWindowTitle("vivo Connect · 非官方 Linux 客户端"); resize(1080,760); setMinimumSize(820,620);
         qApp->installEventFilter(new MouseNavigation(this,[this](int direction){if (contentTabs && contentTabs->currentWidget()==fileContainer) navigateHistory(direction);}));
         auto *central = new QWidget; setCentralWidget(central); auto *outer = new QHBoxLayout(central); outer->setContentsMargins(0,0,0,0); outer->setSpacing(0);
         auto *sidebar = new QWidget; sidebar->setFixedWidth(230); sidebar->setObjectName("sidebar"); auto *side = new QVBoxLayout(sidebar); side->setContentsMargins(18,18,18,18);

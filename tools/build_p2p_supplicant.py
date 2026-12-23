@@ -51,6 +51,7 @@ def build(archive=None,jobs=4):
     for name in ('wpa_supplicant','wpa_cli'):
         shutil.copy2(source/'wpa_supplicant'/name,target/name)
     shutil.copyfile(source/'COPYING',target/'COPYING')
+    shutil.copyfile(source/'README',target/'README')
     inputs={str(p.relative_to(ROOT)):digest(p) for p in (PATCH,CONFIG,pathlib.Path(__file__).resolve())}
     manifest={'version':VERSION,'sourceUrl':URL,'sourceSha256':SHA256,'inputs':inputs,
               'binarySha256':digest(target/'wpa_supplicant'),'systemInstallationPerformed':False,

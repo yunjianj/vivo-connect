@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -16,14 +15,6 @@ export const tokenFor = ip => {
   const nonce = Array.from({ length: 4 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
   return crypto.createHash('sha256').update(ip + nonce).digest('hex');
 };
-export function official(name) {
-  const candidates = [process.env.VIVO_OFFICIAL_APP, path.join(ROOT, 'runtime/windows/v7.0.6.0-cn/app'), path.join(ROOT, 'analysis/app')].filter(Boolean);
-  for (const dir of candidates) {
-    try { return createRequire(path.join(path.resolve(dir), 'package.json'))(name); }
-    catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
-  }
-  throw new ApiError(503, 'OFFICIAL_MODULE_MISSING', `缺少随包模块 ${name}；请重新克隆仓库或配置 VIVO_OFFICIAL_APP`);
-}
 export async function privateJson(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = file + '.' + crypto.randomUUID() + '.tmp';

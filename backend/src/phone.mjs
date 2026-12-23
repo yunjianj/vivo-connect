@@ -1,5 +1,3 @@
-import path from 'node:path';
-import fs from 'node:fs/promises';
 import os from 'node:os';
 import net from 'node:net';
 import crypto from 'node:crypto';
@@ -7,7 +5,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ApiError, official, requireThat, ROOT, tokenFor, abortError } from './core.mjs';
+import WebSocket from 'ws';
+import { ApiError, requireThat, tokenFor, abortError } from './core.mjs';
 import { request, requestJson, checkBusiness } from './http.mjs';
 import { pairLan, discover } from './pairing.mjs';
 import { selectInterface } from './network.mjs';
@@ -15,14 +14,40 @@ import { receiveClipboard } from './clipboard.mjs';
 import { receiveNotification } from './notifications.mjs';
 import { rememberCameraStatus } from './camera.mjs';
 const exec = promisify(execFile);
+const PCS_UI = 'com.vivo.pcsuite';
+
+async function runAdb(args, signal, timeout = 15000) {
+  try {
+    return await exec(process.env.ADB || 'adb', args, { signal, timeout });
+  } catch (error) {
+    abortError(signal);
+    if (error.code === 'ENOENT') throw new ApiError(503, 'ADB_UNAVAILABLE', 'USB 连接需要安装 Android platform-tools（adb）');
+    // The intent can contain session credentials. Keep stderr and argv private.
+    throw new ApiError(502, 'ADB_COMMAND_FAILED', 'ADB 操作失败，请检查手机的 USB 调试状态');
+  }
+}
+
+async function launchAndroid(serial, args, signal) {
+  // adb shell evaluates its command on Android. Preserve each argument there too.
+  const command = ['am', ...args].map(arg => "'" + String(arg).replaceAll("'", "'\"'\"'") + "'").join(' ');
+  const { stdout, stderr } = await runAdb(['-s', serial, 'shell', command], signal);
+  if (/^\s*(?:Error(?::|\s)|Exception\b)/im.test(stdout + '\n' + stderr)) {
+    throw new ApiError(502, 'ADB_COMMAND_FAILED', '手机未能启动 vivo 互传');
+  }
+}
 
 export class PhoneManager {
   sessions = new Map();
   heartIntervalMs = 5000;
   heartTimeoutMs = 20000;
   constructor(state, accounts) { this.state = state; this.accounts = accounts; }
-  adb() { const lib = official('@vivo/adbkit'); return { lib, client: lib.createClient({ bin: process.env.ADB || 'adb' }) }; }
-  async usbDevices() { return (await this.adb().client.listDevices()).map(d => ({ serial: d.id, state: d.type })); }
+  async usbDevices() {
+    const { stdout } = await runAdb(['devices']);
+    return stdout.split(/\r?\n/).flatMap(line => {
+      const match = /^(\S+)\t(\S+)/.exec(line);
+      return match ? [{ serial: match[1], state: match[2] }] : [];
+    });
+  }
   async discover(options) { return discover({ ...options, deviceId: this.state.deviceId, openId: this.accounts.account?.openId }); }
   list() { return [...this.sessions.values()].map(s => this.public(s)); }
   public(s) { return { id: s.id, mode: s.mode, transport: s.transport || s.mode, ip: s.ip, pcIp: s.localIp, serial: s.serial, baseUrl: s.baseUrl, status: s.status,
@@ -49,7 +74,7 @@ export class PhoneManager {
     requireThat(typeof s.token === 'string' && /^[A-Za-z0-9._~-]{4,256}$/.test(s.token), '连接 token 格式错误');
     this.sessions.set(s.id, s);
     try {
-      if (mode === 'usb') await this.connectUsb(s, options);
+      if (mode === 'usb') await this.connectUsb(s, options, signal);
       else {
         requireThat(net.isIPv4(options.ip), 'ip 必须是手机 IPv4');
         s.ip = options.ip;
@@ -125,30 +150,31 @@ export class PhoneManager {
     headers: { newToken: s.token, version: '7.0.6', 'X-ES-HTTP-VERSION': '1', ...extra.headers } }; }
   json(s, route, body, signal) { return requestJson(s.baseUrl + route, this.options(s, { method: 'POST', json: body, signal })); }
   stream(s, route, extra = {}) { return request(s.baseUrl + route, this.options(s, extra)); }
-  async connectUsb(s, options) {
+  async connectUsb(s, options, signal) {
     requireThat(typeof options.serial === 'string' && options.serial.length > 0, 'serial 必填');
     s.serial = options.serial; s.ip = '127.0.0.1';
-    const { client } = this.adb();
-    if (!(await client.isInstalled(s.serial, 'com.vivo.pcsuite'))) {
-      if (!options.installApk) throw new ApiError(409, 'PHONE_APP_MISSING', '手机未安装官方 com.vivo.pcsuite；请先在手机安装官方应用，或在有合法 APK 时显式设置 installApk=true');
-      const apk = process.env.VIVO_PHONE_APK || path.join(ROOT, 'samples/windows/v7.0.6.0-cn/pcsuite/updateApk/pcsuite.apk');
-      try { await fs.access(apk); }
-      catch { throw new ApiError(409, 'PHONE_APK_MISSING', '当前发行包不含 vivo 手机 APK；请先在手机安装官方应用，或通过 VIVO_PHONE_APK 提供合法取得的 APK'); }
-      await client.install(s.serial, apk);
+    const target = ['-s', s.serial];
+    const { stdout } = await runAdb([...target, 'shell', 'pm', 'list', 'packages', PCS_UI], signal);
+    if (!stdout.split(/\r?\n/).includes('package:' + PCS_UI)) {
+      throw new ApiError(409, 'PHONE_APP_MISSING', '请先从 vivo 官方渠道在手机上安装互传');
     }
-    await client.startActivity(s.serial, { action: 'vivo.intent.action.PCSUITE_INTENT', flags: 268435456, extras: { intent_from: 1104 } });
-    const service = { component: 'com.vivo.pcsuite/.service.AdbPortalService', extras: { from: 'pc', foreground: 0,
-      pc_name: this.state.name, token: s.token, user_name: this.accounts.account?.phone || '', connectionId: s.connectionId, isTransferConnect: 0 } };
-    try { await client.startService(s.serial, service); }
-    catch { await client.startService(s.serial, { ...service, foreground: 1 }); }
-    // The shipped adbkit fork discards tcp:0's allocated-port result. Use the
-    // official Android platform-tools CLI for this one operation, avoiding races.
-    const result = await exec(process.env.ADB || 'adb', ['-s', s.serial, 'forward', 'tcp:0', 'tcp:10380'], { timeout: 15000 });
+    await launchAndroid(s.serial, ['start', '-a', 'vivo.intent.action.PCSUITE_INTENT', '-f', '268435456', '--ei', 'intent_from', '1104'], signal);
+    const service = ['-n', PCS_UI + '/.service.AdbPortalService', '--es', 'from', 'pc',
+      '--es', 'pc_name', this.state.name, '--es', 'token', s.token, '--es', 'user_name', this.accounts.account?.phone || '',
+      '--es', 'connectionId', s.connectionId, '--ei', 'isTransferConnect', '0', '--ei', 'foreground', '0'];
+    try { await launchAndroid(s.serial, ['startservice', ...service], signal); }
+    catch (error) {
+      abortError(signal);
+      if (error.code !== 'ADB_COMMAND_FAILED') throw error;
+      await launchAndroid(s.serial, ['start-foreground-service', ...service], signal);
+    }
+    // Allocate the port before checking cancellation so cleanup owns the mapping.
+    abortError(signal);
+    const result = await runAdb([...target, 'forward', 'tcp:0', 'tcp:10380']);
     s.forwardPort = Number(result.stdout.trim());
     if (!Number.isInteger(s.forwardPort) || s.forwardPort <= 0 || s.forwardPort > 65535) throw new Error('ADB did not return allocated forward port');
   }
   async heartbeat(s, signal) {
-    const WebSocket = official('ws');
     const ws = s.ws = new WebSocket(s.baseUrl.replace(/^http/, 'ws') + '/ws/heart-beat',
       ['v1.hc.vivo.com.cn', s.token], { rejectUnauthorized: s.rejectUnauthorized, localAddress: s.localIp, handshakeTimeout: 10000, maxPayload: 4 * 1024 * 1024 });
     ws.on('error', () => { s.status = 'disconnected'; s.lastError = '心跳连接异常'; });

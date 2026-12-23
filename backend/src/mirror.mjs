@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
-import { ApiError, official, requireThat } from './core.mjs';
+import WebSocket from 'ws';
+import { ApiError, requireThat } from './core.mjs';
 import { isCameraAudio, startCameraAuthorization } from './camera.mjs';
 
 const exec = promisify(execFile);
@@ -136,10 +137,9 @@ export class MirrorManager {
     }
     const camera = mirror.source === 'camera';
     const wsPath = camera ? '/camera_share/' : '/mirror/';
-    const WS = official('ws');
     const connect = async (suffix, maxPayload) => {
       signal.throwIfAborted();
-      const ws = new WS(new URL(wsPath + suffix, endpoint), 'v1.hc.vivo.com.cn', {
+      const ws = new WebSocket(new URL(wsPath + suffix, endpoint), 'v1.hc.vivo.com.cn', {
         headers: { Token: phone.token }, rejectUnauthorized: phone.rejectUnauthorized,
         localAddress: phone.localIp, maxPayload, handshakeTimeout: 5000, followRedirects: false
       });

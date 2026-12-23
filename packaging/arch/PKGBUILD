@@ -1,13 +1,13 @@
-# Local build: consumes the official files already extracted in this checkout.
+# Local build from the project checkout.
 pkgname=vivo-connect
 pkgver=0.3.3
 pkgrel=1
 pkgdesc='Native Linux client for connecting and transferring files with vivo devices'
 arch=('x86_64')
-url='https://www.vivo.com.cn/'
-license=('LicenseRef-Project-Unspecified' 'LicenseRef-vivo-proprietary' 'BSD-3-Clause')
-depends=('nodejs>=22' 'qt6-base' 'qt6-wayland' 'fuse3' 'qrencode' 'python' 'python-dbus' 'python-gobject' 'bluez' 'polkit' 'dnsmasq' 'iproute2' 'libnl' 'openssl' 'ffmpeg' 'tar')
-makedepends=('base-devel' 'cmake' 'pkgconf' 'desktop-file-utils')
+url='https://github.com/yunjianj/vivo-connect'
+license=('LicenseRef-Project-Unspecified' 'BSD-3-Clause' 'MIT')
+depends=('nodejs>=22' 'qt6-base' 'qt6-wayland' 'fuse3' 'qrencode' 'python' 'python-dbus' 'python-gobject' 'bluez' 'polkit' 'dnsmasq' 'iproute2' 'libnl' 'openssl' 'ffmpeg' 'tar' 'mailcap')
+makedepends=('base-devel' 'cmake' 'pkgconf' 'desktop-file-utils' 'npm' 'licenses')
 optdepends=('chromium: automated vivo account login' 'chromedriver: WebDriver account login' 'android-tools: USB connections' 'pipewire-audio: virtual phone microphone' 'v4l2loopback-dkms: virtual phone webcam' 'networkmanager: Wi-Fi Direct network monitoring')
 install=vivo-connect.install
 # Both stripping and debugedit can change the verified private supplicant.
@@ -17,18 +17,15 @@ sha256sums=()
 
 prepare() {
   _repo="$(cd "$startdir/../.." && pwd)"
-  _official="${VIVO_OFFICIAL_APP:-$_repo/runtime/windows/v7.0.6.0-cn/app}"
-  _apk="${VIVO_PHONE_APK:-$_repo/samples/windows/v7.0.6.0-cn/pcsuite/updateApk/pcsuite.apk}"
   _desktop_id="${VIVO_DESKTOP_ID:-io.github.vivo_connect.VivoConnect}"
   [[ "$_desktop_id" =~ ^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+$ ]] || { error 'Invalid VIVO_DESKTOP_ID'; return 1; }
-  [[ -f "$_official/package.json" && -d "$_official/node_modules" ]] || { error 'Bundled runtime modules missing; see packaging/arch/README.md'; return 1; }
   rm -rf "$srcdir/vivo-connect"
-  mkdir -p "$srcdir/vivo-connect" "$srcdir/vivo-connect/analysis/app" "$srcdir/vivo-connect/samples/windows/v7.0.6.0-cn/pcsuite/updateApk"
+  mkdir -p "$srcdir/vivo-connect"
   cd "$srcdir/vivo-connect"
   cp -a "$_repo/backend" "$_repo/native-qt" "$_repo/icons" "$_repo/tools" "$_repo/patches" .
+  cp "$_repo/package.json" "$_repo/package-lock.json" .
   install -Dm644 "$_repo/packaging/systemd/vivo-connect-p2p.service" packaging/systemd/vivo-connect-p2p.service
-  node "$_repo/packaging/arch/collect-official.cjs" "$_official" analysis/app
-  if [[ -f "$_apk" ]]; then install -m644 "$_apk" samples/windows/v7.0.6.0-cn/pcsuite/updateApk/pcsuite.apk; fi
+  npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
   if [[ -n "${VIVO_ICON:-}" ]]; then
     install -m644 "$VIVO_ICON" icon.png
     python -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "VIVO_ICON must be PNG"' icon.png
@@ -62,15 +59,13 @@ package() {
   local repo="$(cd "$startdir/../.." && pwd)"
   local desktop_id="${VIVO_DESKTOP_ID:-io.github.vivo_connect.VivoConnect}"
   local root="$pkgdir/usr/lib/vivo-connect"
-  install -d "$root" "$root/bin" "$root/build/private-p2p/bin" "$root/samples/windows/v7.0.6.0-cn/pcsuite/updateApk"
-  cp -a backend analysis tools patches "$root/"
+  install -d "$root" "$root/bin" "$root/build/private-p2p/bin" "$root/tools"
+  cp -a backend node_modules patches "$root/"
+  install -m644 tools/{bluetooth_transport.py,build_p2p_supplicant.py,import-account.mjs,install_p2p_service.py,p2p_helper.py,p2p_persistent.py,p2p_private.py,p2p_service.py,p2p_supplicant.config,wifi_capabilities.py} "$root/tools/"
   install -Dm644 packaging/systemd/vivo-connect-p2p.service "$root/packaging/systemd/vivo-connect-p2p.service"
   install -m755 qt-build/vivo-connect-qt qt-build/vivo-drag-fuse "$root/bin/"
   install -m755 build/private-p2p/bin/wpa_supplicant build/private-p2p/bin/wpa_cli "$root/build/private-p2p/bin/"
-  install -m644 build/private-p2p/bin/build.json build/private-p2p/bin/COPYING "$root/build/private-p2p/bin/"
-  if [[ -f samples/windows/v7.0.6.0-cn/pcsuite/updateApk/pcsuite.apk ]]; then
-    install -m644 samples/windows/v7.0.6.0-cn/pcsuite/updateApk/pcsuite.apk "$root/samples/windows/v7.0.6.0-cn/pcsuite/updateApk/"
-  fi
+  install -m644 build/private-p2p/bin/{build.json,COPYING,README} "$root/build/private-p2p/bin/"
   install -Dm755 "$repo/packaging/arch/vivo-connect" "$pkgdir/usr/bin/vivo-connect"
   install -Dm644 app.desktop "$pkgdir/usr/share/applications/$desktop_id.desktop"
   install -Dm644 icon.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/$desktop_id.app.png"
@@ -78,4 +73,9 @@ package() {
   install -Dm644 icon.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/vivo-connect-qt.png"
   install -Dm644 icon.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/vivo-backend.png"
   install -Dm644 build/private-p2p/bin/COPYING "$pkgdir/usr/share/licenses/$pkgname/wpa_supplicant-COPYING"
+  local notices="$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm644 build/private-p2p/bin/README "$notices/README"
+  install -Dm644 node_modules/ws/LICENSE "$notices/ws-LICENSE"
+  install -Dm644 "$repo/THIRD-PARTY-NOTICES.md" "$notices/THIRD-PARTY-NOTICES.md"
+  install -m644 /usr/share/licenses/spdx/{Apache-2.0,GPL-3.0-only,LGPL-3.0-only,LGPL-2.1-only}.txt "$notices/"
 }

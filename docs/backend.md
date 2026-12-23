@@ -6,14 +6,15 @@
 
 ## 运行
 
-需要 Node.js 22 或以上。文件传输使用系统 GNU tar（`/usr/bin/tar`）打包、检查和解包。USB 连接需要 Android platform-tools 的 `adb`；二维码图片需要 `qrencode`；自动账号登录需要 Chromium 或 Google Chrome。Wi-Fi Direct 及服务所需依赖参见[桌面客户端](native-gui.md)和 [Arch 软件包说明](../packaging/arch/README.md)。测试使用 OpenSSL 创建本地测试证书。
+需要 Node.js 22 或以上。文件传输使用系统 GNU tar（`/usr/bin/tar`）打包、检查和解包，上传的 MIME 类型来自系统 `/etc/mime.types`（Arch 由 `mailcap` 提供）。USB 连接需要 Android platform-tools 的 `adb`；二维码图片需要 `qrencode`；自动账号登录需要 Chromium 或 Google Chrome。Wi-Fi Direct 及服务所需依赖参见[桌面客户端](native-gui.md)和 [Arch 软件包说明](../packaging/arch/README.md)。测试使用 OpenSSL 创建本地测试证书。
 
 ```sh
 # 在仓库根目录运行
+npm ci
 npm start
 ```
 
-运行所需 Node.js 模块已随仓库提供，无需执行 `npm install`。自动登录会检测系统 Chromium/Chrome，优先使用匹配版本的 chromedriver；无驱动时使用 CDP。可通过 `VIVO_BROWSER` 和 `VIVO_WEBDRIVER` 指定路径。自动登录需要桌面图形会话；也可使用其他浏览器手动登录，不读取已有浏览器的 Cookie。
+上游 `ws` 的版本由 `package-lock.json` 锁定，Arch 软件包构建时安装它。自动登录会检测系统 Chromium/Chrome，优先使用匹配版本的 chromedriver；无驱动时使用 CDP。可通过 `VIVO_BROWSER` 和 `VIVO_WEBDRIVER` 指定路径。自动登录需要桌面图形会话；也可使用其他浏览器手动登录，不读取已有浏览器的 Cookie。
 
 默认只监听 `127.0.0.1:8765`。持久设备 ID、API 凭据放在 `.vivo-connect/config.json`，账号凭据在 `.vivo-connect/account.json`，文件权限为 0600。每次登录使用隔离浏览器目录，登录结束删除，不读取个人日常浏览器的数据。状态目录已加入 `.gitignore`。
 
@@ -23,7 +24,6 @@ npm start
 |---|---|
 | `PORT` | 8765；始终绑定 127.0.0.1 |
 | `VIVO_STATE_DIR` | 仓库根 `.vivo-connect` |
-| `VIVO_OFFICIAL_APP` | 可选，覆盖项目提供的 Node.js 运行模块目录 |
 | `VIVO_BROWSER` | 可选，覆盖自动检测到的 Chromium/Chrome 路径 |
 | `VIVO_WEBDRIVER` | 可选，chromedriver 路径；默认在 PATH 中查找 |
 | `QRENCODE` | 可选，qrencode 可执行文件路径；生成二维码图片，默认从 PATH 查找 |
@@ -87,7 +87,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/jso
   -d '{"mode":"usb","serial":"<ADB序列号>"}' http://127.0.0.1:8765/api/sessions
 ```
 
-手机须已开启调试、确认 ADB 授权并解锁。如未安装 `com.vivo.pcsuite`，默认报 `PHONE_APP_MISSING`；显式加 `"installApk":true` 才安装本地随包 pcsuite.apk。基础后端不自动替换系统 connbase，也不强制降级手机组件。
+手机须已开启调试、确认 ADB 授权并解锁。USB 连接要求手机已通过 vivo 官方渠道安装互传（`com.vivo.pcsuite`）。未找到互传时，后端返回 `PHONE_APP_MISSING`。
 
 同一局域网的发现与配对：先查询本机网卡，或让后端自动选择唯一的 Wi-Fi/有线 IPv4 网卡。自动选择会排除常见 VPN/TUN、Docker 等虚拟网卡；存在多张局域网网卡时返回候选列表，要求明确选择。网卡名称判断属于启发式规则，可显式指定本机地址覆盖。
 
@@ -345,7 +345,7 @@ Qt 客户端提供当前设备的文本剪贴板双向同步和暂停开关，KD
 
 `POST /api/jobs/<id>/cancel` 取消传输/连接。上传取消会中止本地流，不承诺回滚手机端已收到的数据；下载失败/取消会清理临时文件，不公布为成功。单任务基础上限为 50 GiB，不支持断点续传。不要对失败上传自动无限重试，避免产生重名副本。
 
-同步 API 错误形如 `{"error":{"code":"…","message":"…","details":{}}}`；异步任务失败用相同 error 字段。可诊断错误包括 BROWSER_REQUIRED、OFFICIAL_MODULE_MISSING、PAIR_TIMEOUT、PAIR_REJECTED、PHONE_REJECTED、UPLOAD_PREFLIGHT_REJECTED、DOWNLOAD_SIZE_MISMATCH 等。
+同步 API 错误形如 `{"error":{"code":"…","message":"…","details":{}}}`；异步任务失败用相同 error 字段。可诊断错误包括 BROWSER_REQUIRED、ADB_UNAVAILABLE、PAIR_TIMEOUT、PAIR_REJECTED、PHONE_REJECTED、UPLOAD_PREFLIGHT_REJECTED、DOWNLOAD_SIZE_MISMATCH 等。
 
 ## 测试与当前验证边界
 

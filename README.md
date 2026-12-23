@@ -2,6 +2,10 @@
 
 适用于 Linux 的 vivo 手机连接与文件管理工具。桌面客户端使用 C++ 和 Qt Widgets，支持 Wayland，并通过本机后端管理设备连接和文件传输。
 
+**这是独立开发的非官方 Linux 客户端，与 vivo 无隶属关系。** vivo 名称用于标识兼容设备和服务。
+
+第三方组件及其许可证见 [第三方许可声明](THIRD-PARTY-NOTICES.md)。
+
 ## 功能
 
 - 使用 vivo 账号登录，通过 Wi-Fi Direct 或局域网扫码连接手机；后端也支持 USB 连接。
@@ -29,6 +33,7 @@ sudo pacman -U build/packages/vivo-connect-0.3.3-1-x86_64.pkg.tar.zst
 需要 Node.js 22+、C++17 编译器、CMake、pkg-config、Qt 6 Widgets/Network/DBus、Qt Wayland、FUSE 3 开发库、`qrencode` 和系统 GNU tar（`/usr/bin/tar`）。Wi-Fi Direct、USB 和自动账号登录还需要相应的系统组件，详见[桌面客户端](docs/native-gui.md)和[后端说明](docs/backend.md)。
 
 ```sh
+npm ci
 ./tools/run-native.sh
 ```
 

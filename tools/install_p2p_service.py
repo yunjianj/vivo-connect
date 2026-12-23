@@ -9,7 +9,7 @@ UNIT=pathlib.Path('/etc/systemd/system/vivo-connect-p2p.service')
 INPUTS=('patches/wpa_supplicant-2.12-private-go.patch','tools/p2p_supplicant.config','tools/build_p2p_supplicant.py')
 FILES=('tools/p2p_service.py','tools/p2p_persistent.py','tools/install_p2p_service.py','packaging/systemd/vivo-connect-p2p.service',
        'tools/p2p_helper.py','tools/p2p_private.py','tools/wifi_capabilities.py',*INPUTS,
-       'build/private-p2p/bin/wpa_supplicant','build/private-p2p/bin/build.json','build/private-p2p/bin/COPYING')
+       'build/private-p2p/bin/wpa_supplicant','build/private-p2p/bin/build.json','build/private-p2p/bin/COPYING','build/private-p2p/bin/README')
 
 def target(destdir,path):return destdir/path.relative_to('/')
 def digest(path):return hashlib.sha256(path.read_bytes()).hexdigest()

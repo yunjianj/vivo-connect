@@ -21,7 +21,7 @@ USB 是最适合首先移植的入口：通过 ADB 建立通道，可先绕开�
 | isTransferConnect | 传输连接标志，默认 0 |
 | cancelConnect | 取消流程另行传 true |
 
-此处是 adbkit 的逻辑参数，不是经过验证的 `adb shell am` 命令行模板。不同 extra 类型和 Android 前台服务启动方式应按目标设备验证。[启动实现](../evidence/main-modules/89.js#L348)
+这些参数来自官方样本。Linux 后端通过系统 `adb shell am` 发送同类型的 extra，后台服务启动失败时尝试用前台服务方式启动。[Linux 实现](../backend/src/phone.mjs) · [官方参考](../evidence/main-modules/89.js#L348)
 
 USB 初始 `/version` 明确使用 `http://127.0.0.1:<forwardPort>/version`。后续通用连接管理器把 baseUrl/wsUrl 初始化为 HTTPS/WSS，并存在 HTTP/HTTPS 切换逻辑。不能据初次版本请求推断整个 USB 会话都使用明文 HTTP。[USB 版本调用](../evidence/main-modules/89.js#L449)、[协议切换](../analysis/pretty/app-connection.js#L14127)
 

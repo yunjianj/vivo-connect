@@ -5,7 +5,8 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { detectBrowser, executable, WebDriver, stopChild } from './browser.mjs';
-import { ApiError, official, privateJson, readJson, accountPublic, requireThat } from './core.mjs';
+import WebSocket from 'ws';
+import { ApiError, privateJson, readJson, accountPublic, requireThat } from './core.mjs';
 
 export const CALLBACK = 'https://psuite.vivo.com.cn/vbusiness/account/cookie/getHtml';
 export function loginUrl() {
@@ -180,7 +181,7 @@ export class AccountManager {
       const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
       const pages = await response.json(); const page = pages.find(p => p.type === 'page');
       if (!page?.webSocketDebuggerUrl) throw new Error('未找到登录页');
-      const WebSocket = official('ws'); const ws = new WebSocket(page.webSocketDebuggerUrl);
+      const ws = new WebSocket(page.webSocketDebuggerUrl);
       await once(ws, 'open', { signal }); cdp = new Cdp(ws);
       await cdp.send('Page.enable');
       const info = JSON.stringify({ pcDeviceId: this.state.deviceId, pcDeviceName: this.state.name, client_id: 130 });

@@ -6,10 +6,24 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { official, requireThat, ApiError, abortError } from './core.mjs';
+import { requireThat, ApiError, abortError } from './core.mjs';
 import { collect } from './http.mjs';
 
 const LIMIT = 50 * 1024 ** 3;
+let systemMimeTypes;
+async function readMimeTypes() {
+  const contents = await fs.readFile('/etc/mime.types', 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return '';
+  });
+  const types = new Map();
+  for (const line of contents.split('\n')) {
+    const [type, ...extensions] = line.split('#', 1)[0].trim().split(/\s+/);
+    for (const extension of extensions) types.set(extension.toLowerCase(), type);
+  }
+  return types;
+}
+
 function runTar(args, signal, errorCode, message) {
   abortError(signal);
   const env = { ...process.env, LC_ALL: 'C' };
@@ -181,6 +195,7 @@ export class Transfers {
     await fs.mkdir(stage, { recursive: true, mode: 0o700 });
     try {
       const roots = new Set(), items = []; const budget = { remaining: LIMIT }; let totalSize = 0, totalCount = 0;
+      const mimeTypes = systemMimeTypes ??= await readMimeTypes();
       for (const source of options.paths) {
         const name = path.basename(source);
         requireThat(name && name !== '.' && !roots.has(name), '上传根文件名不能重复'); roots.add(name);
@@ -188,7 +203,8 @@ export class Transfers {
         totalSize += stat.size; totalCount += stat.count;
         if (totalSize > LIMIT) throw new ApiError(413, 'TRANSFER_TOO_LARGE', '基础后端单任务上限为 50 GiB');
         items.push({ index: -1, isDirectory: stat.isDirectory, fileName: name, fileSize: stat.size,
-          savePath: '', date: Math.trunc(stat.mtime), fileType: 'UNKNOWN', mimeType: official('mime-types').lookup(name) || 'application/octet-stream',
+          savePath: '', date: Math.trunc(stat.mtime), fileType: 'UNKNOWN',
+          mimeType: mimeTypes.get(path.extname(name).slice(1).toLowerCase()) || 'application/octet-stream',
           ifDuplicated: options.ifDuplicated || 'rename', fileReturn: false });
       }
       abortError(signal); job.phase = 'preflight'; job.totalSize = totalSize;

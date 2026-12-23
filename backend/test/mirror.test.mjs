@@ -8,7 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { official } from '../src/core.mjs';
+import { WebSocketServer } from 'ws';
 import { MirrorManager, mirrorInput } from '../src/mirror.mjs';
 import { isCameraAudio, lensConfig, rememberCameraStatus, startCameraAuthorization } from '../src/camera.mjs';
 
@@ -40,8 +40,7 @@ for (const camera of [false, true]) test(`authorized ${camera ? 'camera' : 'mirr
     const controlPath = camera ? '/camera_share/config' : '/mirror/control';
     const options = camera ? { source: 'camera', facing: 'front', microphone: true } : {};
     const server = https.createServer({ key: await fs.readFile(key), cert: await fs.readFile(cert) });
-    const WS = official('ws');
-    const sockets = new WS.WebSocketServer({ server });
+    const sockets = new WebSocketServer({ server });
     const controlMessages = [], upgrades = [];
     sockets.on('connection', (ws, req) => {
       upgrades.push({ path: req.url, token: req.headers.token, subprotocol: ws.protocol });

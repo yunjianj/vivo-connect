@@ -29,7 +29,7 @@ async function probe(name, run) {
   console.log(JSON.stringify(report.probes.at(-1)));
 }
 try {
-  const connected = await phones.connect({ mode: 'usb', serial, installApk: false }, AbortSignal.timeout(60000));
+  const connected = await phones.connect({ mode: 'usb', serial }, AbortSignal.timeout(60000));
   const s = phones.get(connected.id);
   report.connected = true;
   await probe('album-authorization-handshake', () => gallery.authorize(s.id));

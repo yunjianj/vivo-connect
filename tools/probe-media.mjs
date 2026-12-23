@@ -37,7 +37,7 @@ function checkItems(data) {
   return { items: data.items.length, hasMore: data.hasMore, total: data.total };
 }
 try {
-  id = (await phones.connect({ mode: 'usb', serial, installApk: false }, AbortSignal.timeout(60000))).id;
+  id = (await phones.connect({ mode: 'usb', serial }, AbortSignal.timeout(60000))).id;
   report.connected = true;
   app = await createBackend({ stateDir: temp, phoneManager: phones });
   app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');

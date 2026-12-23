@@ -9,7 +9,7 @@ import { once } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createBackend } from '../src/server.mjs';
-import { official } from '../src/core.mjs';
+import { WebSocketServer } from 'ws';
 import { collect } from '../src/http.mjs';
 import { encodeFrame, Decoder, pairLan, searchPacket, parseDiscovery } from '../src/pairing.mjs';
 import { loginUrl, isLoginCallback, parseLoginPayload, AccountManager } from '../src/account.mjs';
@@ -32,7 +32,6 @@ async function api(app, method, route, body, authorized = true) {
   return { status: response.status, data: await response.json() };
 }
 async function mockPhone(t, dir, { reuseArchivePerSocket = false } = {}) {
-  const WebSocket = official('ws');
   const source = path.join(dir, 'phone-source'); await fs.mkdir(source);
   const file = path.join(source, '手机.txt'); await fs.writeFile(file, '手机到电脑📱\n'.repeat(5000));
   const size = (await fs.stat(file)).size;
@@ -93,7 +92,7 @@ async function mockPhone(t, dir, { reuseArchivePerSocket = false } = {}) {
       res.writeHead(404); res.end();
     } catch (e) { res.writeHead(500); res.end(e.message); }
   });
-  const ws = new WebSocket.WebSocketServer({ server });
+  const ws = new WebSocketServer({ server });
   ws.on('connection', (socket, req) => {
     records.protocols = req.headers['sec-websocket-protocol'];
     socket.on('message', data => {
@@ -322,13 +321,13 @@ test('job cancellation does not report successful completion', async t => {
 
 test('official account callback captured through browser CDP, persisted privately and redacted', async t => {
   const dir = await temp(t); const browser = path.join(dir, 'mock-browser.mjs');
-  const wsPath = path.resolve('analysis/app/node_modules/ws/index.js');
+  const wsPath = import.meta.resolve('ws');
   await fs.writeFile(browser, `#!/usr/bin/env node
-import http from 'node:http'; import fs from 'node:fs'; import {createRequire} from 'node:module';
-const require=createRequire(import.meta.url); const WebSocket=require(${JSON.stringify(wsPath)});
+import http from 'node:http'; import fs from 'node:fs';
+import { WebSocketServer } from ${JSON.stringify(wsPath)};
 const profile=process.argv.find(s=>s.startsWith('--user-data-dir=')).slice(16);
 let port; const server=http.createServer((req,res)=>res.end(JSON.stringify([{type:'page',webSocketDebuggerUrl:'ws://127.0.0.1:'+port}])));
-const wss=new WebSocket.WebSocketServer({server}); wss.on('connection',s=>s.on('message',raw=>{const m=JSON.parse(raw);let result={};if(m.method==='Runtime.evaluate')result={result:{value:JSON.stringify({url:'https://psuite.vivo.com.cn/vbusiness/account/cookie/getHtml?openid=fake-open',value:'fake-open&fake-token&device&CN&sum&cloud&csrf'})}};s.send(JSON.stringify({id:m.id,result}));}));
+const wss=new WebSocketServer({server}); wss.on('connection',s=>s.on('message',raw=>{const m=JSON.parse(raw);let result={};if(m.method==='Runtime.evaluate')result={result:{value:JSON.stringify({url:'https://psuite.vivo.com.cn/vbusiness/account/cookie/getHtml?openid=fake-open',value:'fake-open&fake-token&device&CN&sum&cloud&csrf'})}};s.send(JSON.stringify({id:m.id,result}));}));
 server.listen(0,'127.0.0.1',()=>{port=server.address().port;fs.writeFileSync(profile+'/DevToolsActivePort',port+'\\n');});
 `, { mode: 0o700 });
   const state = { dir, name: 'test', deviceId: 'pc-test' }; const accounts = new AccountManager(state); await accounts.load();
